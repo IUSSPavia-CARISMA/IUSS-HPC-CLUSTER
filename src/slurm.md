@@ -20,7 +20,7 @@ If you want to know node states:
 sinfo -o '%N %t %C %m'
 ```
 
-> **Tip:** `mix` = partially allocated. `alloc` = zero idle CPUs. Submit to a `mix` or `idle` node; SLURM handles placement.
+> **Tip:** `mix` = partially allocated. `alloc` = zero idle CPUs. You do not pick a node yourself; SLURM finds one that fits.
 
 you can as well see how many CPU are occupied and how many are free.
 
@@ -86,9 +86,17 @@ Common states in `sacct`:
 | `TIMEOUT` | Hit wall time | Increase `--time` or split workload |
 | `CANCELLED` | Manually killed | Normal |
 | `NODE_FAIL` | Hardware fault | Resubmit |
-| `PENDING` reason `AssocMaxWallDurationPerJobLimit` | `--time` > account max | Add the correct `--account` |
+| `OUT_OF_MEMORY` | Used more memory than allowed | Raise `--mem` |
 
-Required header for every job
+Create the log folder **before** you submit. SLURM opens the log file before your script starts,
+so if `logs/` is missing the job fails and leaves no log at all:
+
+```bash
+mkdir -p logs
+sbatch run_job.sh
+```
+
+A good header for every job
 ```bash
 #!/bin/bash
 #SBATCH --job-name=my_job
@@ -96,15 +104,14 @@ Required header for every job
 #SBATCH --error=logs/%x_%j.err
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
+#SBATCH --cpus-per-task=1            # more only if your program uses them
 #SBATCH --mem=16G
 #SBATCH --time=06:00:00
 #SBATCH --partition=cpu
 #SBATCH --account=project123
 
-set -euo pipefail                    # fail fast — don't silently continue on errors
+set -eo pipefail                     # fail fast — don't silently continue on errors
 
-mkdir -p logs                        # ensure logs directory exists
 cd /path/to/project || exit 1
 
 ###############################################
@@ -169,34 +176,32 @@ Rscript "$R_SCRIPT"
 ## CPUs: What You Ask For vs What Gets Used
 
 ```bash
-#SBATCH --cpus-per-task=8    # reserves 8 cores on the node for this task
+#SBATCH --cpus-per-task=1    # cores reserved on the node for this task
 #SBATCH --ntasks=1           # 1 task (process)
 ```
 
 - **`--cpus-per-task`** controls how many cores SLURM reserves — it directly affects **node placement**.
-- R and Python are single-threaded by default. You are paying for cores you are not using.
-- **But the number you request controls how many tasks land on each node.** This is critical for job arrays.
+- R, Python and most crop models use one core by default. If you ask for 8, seven sit idle and nobody else can use them.
 
-**Rule of thumb:** tune `--cpus-per-task` to match both your software behavior and your site policy.
+**Rule of thumb:** ask for one core. Run one task, then check what it used:
 
-| cpus-per-task | Max tasks per node | Spread behaviour |
-|---|---|---|
-| 1 | site-specific | Often packs many tasks onto one node |
-| 4 | site-specific | Moderate spread |
-| 8 | site-specific | Wider spread |
-| full node | site-specific | Exclusive or near-exclusive placement |
+```bash
+sacct -j 12345 -o JobID,Elapsed,TotalCPU,AllocCPUS,MaxRSS --units=G
+```
 
-If you have any shared I/O between tasks, **request 8+ CPUs per task** to force SLURM to spread tasks across nodes and avoid resource contention — even if your process only uses 1 core.
+`TotalCPU` divided by `Elapsed` is the number of cores it really used. `MaxRSS` x 1.3 is a good `--mem`.
 
+If your tasks disturb each other because they share a disk, do not ask for extra cores to spread them out.
+Limit how many run at once instead: `--array=1-100%10`.
 
-## Job Arrays is the right way to parallelise
+## Job arrays are the right way to parallelise
 
 Use arrays when you have N independent jobs that differ only by an index (different starting points, folds, seeds, etc.).
 
 ```bash
 #SBATCH --array=1-8                  # runs tasks 1, 2, 3 ... 8
 #SBATCH --array=1-8%4                # runs at most 4 simultaneously
-#SBATCH --array=1-3                  # 3 tasks (e.g. for CRS2-LM global)
+#SBATCH --array=1-3                  # 3 tasks
 ```
 
 Inside the script, the current task index is `$SLURM_ARRAY_TASK_ID`:
@@ -274,7 +279,9 @@ sacct -j 12345 --format=JobID,State,ExitCode,Elapsed
 | Exit code 127 | `Rscript` / `python` not in PATH | Add `module load R` / `module load miniconda3` |
 | `AssocMaxWallDurationPerJobLimit` | `--time` exceeds account default | Add the correct `--account` |
 | Job runs longer than expected then TIMEOUT | Wall time set too low | Increase `--time` within your account limits |
-| All array tasks on one node, contention | `--cpus-per-task=1` causes SLURM packing | Use `--cpus-per-task=8` to force spreading |
+| Array tasks slow each other down | They all read and write at once | Lower the limit, e.g. `--array=1-100%10`, and write temporary files on the node |
+| Job failed, no log at all | The log folder did not exist | `mkdir -p logs` before `sbatch` |
+| Exit code 127 and an empty log | Container cannot start on that node | Exclude the node and tell the administrators |
 | Apptainer file conflicts | Tasks sharing `runs/` directory | Give each task `runs/${ALGO}_s${SLURM_ARRAY_TASK_ID}/` |
 | Objective = `Inf` | APSIM wrapper crash, params not passed | Check `.err` log; verify `APSIM_EXE` path exists |
 | PENDING forever | Node unavailable or resource mismatch | Check `squeue` reason column; try excluding problematic nodes |
@@ -287,22 +294,23 @@ sacct -j 12345 --format=JobID,State,ExitCode,Elapsed
 #SBATCH --job-name=my_array
 #SBATCH --output=logs/%x_%A_%a.log
 #SBATCH --error=logs/%x_%A_%a.err
-#SBATCH --array=1-8
+#SBATCH --array=1-8%4
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
+#SBATCH --cpus-per-task=1
 #SBATCH --mem=16G
 #SBATCH --time=2-00:00:00
 #SBATCH --partition=cpu
 #SBATCH --account=project123
 #SBATCH --exclude=cpu003,cpu008
 
-set -euo pipefail
+set -eo pipefail
 module load R
-module load singularity 2>/dev/null || true
+module load singularity
+set -u
 
 cd /path/to/project || exit 1
-mkdir -p logs output runs/task_${SLURM_ARRAY_TASK_ID}
+mkdir -p output runs/task_${SLURM_ARRAY_TASK_ID}
 
 export APSIM_EXE="/path/to/project/apsim_wrapper.sh"
 export TASK_RUNS_DIR="runs/task_${SLURM_ARRAY_TASK_ID}"

@@ -32,6 +32,7 @@ The main tools are:
 
 - Conda environments
 - Python virtual environments
+- uv, a faster way to do the same as venv and pip
 - containers
 
 
@@ -66,9 +67,7 @@ conda list
 Install even more beasty  packages:
 
 ```bash
-conda install numpy pandas
-pip install xarray
-conda install -c conda-forge numpy scipy xarray
+conda install -c conda-forge numpy pandas scipy xarray
 ```
 if you are bored with a packages remove it 
 
@@ -83,7 +82,6 @@ conda deactivate
 You may end up in a situation where you have created several environments 
 
 List and find your desired environment 
-conda env list
 
 ```bash
 conda env list
@@ -106,33 +104,30 @@ Simply put this is a text file  that describes:
 
 - optional variables
 
-It is the most reproducible way you can think of as it saves the information and you can come back to it if you have removed your enewctionment and recreate the same environment today, tomorrow, and next year
+It is the most reproducible way you can think of as it saves the information and you can come back to it if you have removed your environment and recreate the same environment today, tomorrow, and next year
 
 This also allow same environment creation with your collaborators and supervisors etc. You get the idea
 
 lets make the file 
 
 ```bash
-nano environment.yaml
+nano environment.yml
 ```
 the you can type the information
 
-```bash
+```yaml
 name: myenv
 channels:
   - conda-forge
-  - defaults
 
 dependencies:
-  - python=3.10
-  - numpy=1.26
-  - pandas=2.1
+  - python=3.12
+  - numpy
+  - pandas
   - xarray
   - matplotlib
-  - pip
-  - pip:
-      - rasterio
-      - geopandas
+  - rasterio
+  - geopandas
 ```
 
 you can press CTRL+O enter. CTRL + X
@@ -145,12 +140,12 @@ Explanation:
 
 **dependencies:** → Conda packages
 
-**pip:** → pip-only packages
+**pip:** → only for a package that conda-forge does not have. Do not take `rasterio`, `geopandas` or `netcdf4` from pip:
+they bring their own copies of GDAL and other C libraries, and these clash with the conda ones.
 
 Once you have an environment.yml file:
 ```bash
-ls 
-environment.yaml
+ls environment.yml
 ```
 create the env
 ```bash
@@ -165,16 +160,17 @@ Its a common thing especially if you were testing your workflow on local pc and 
 
 ```bash
 conda activate myenv
-conda env export > environment.yml
+conda env export --from-history > environment.yml   # only what you asked for
+conda env export > environment.lock.yml             # everything, exact versions
 ```
-This captures:
+The second file captures:
 
 - exact versions
 - build numbers
 - channels
 - pip packages
 
-The only downside is that the exported file often contains too much hashes, local paths and depedencies. Read the file and use your expert knowledge
+It is long and holds local paths, so use the short one to share and the long one as a record.
 
 > 🐥 **The Sweet Duck says:** " You can quench your thirst
 [here](https://confluence.ecmwf.int/display/UDOC/Getting+started+with+Conda)
@@ -282,6 +278,47 @@ rm -rf .venv
 
  > 🐥 **The Sweet Duck says:** " remember to quench your thirst
 [here](https://docs.python.org/3/tutorial/venv.html)
+
+## uv
+
+`uv` does what `venv` and `pip` do, only much faster, and it writes down the exact versions for you.
+It can also download Python itself. No admin rights needed:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Open a new terminal, go to your project folder and:
+
+```bash
+uv init --bare --python 3.12       # creates pyproject.toml
+uv add numpy pandas xarray         # installs, and writes it down
+uv run python scripts/run.py       # runs with this project's packages
+```
+
+Keep `pyproject.toml` and `uv.lock` in git, but not the `.venv` folder. Your collaborators then get the same versions with:
+
+```bash
+uv sync --locked
+```
+
+In a job, use the environment's own Python:
+
+```bash
+/path/to/project/.venv/bin/python scripts/run.py
+```
+
+**uv or Conda?**
+
+| You need | Use |
+|---|---|
+| only Python packages | uv |
+| programs such as `cdo`, `nco`, `gdalinfo`, or R | Conda |
+
+Pick one per project. Do not install packages with uv inside a Conda environment, they will step on each other.
+
+ > 🐥 **The Sweet Duck says:** " the uv well is
+[here](https://docs.astral.sh/uv/)
 
 <div class="home-links">
   <a class="home-link-pill" href="./index.md">Home</a>

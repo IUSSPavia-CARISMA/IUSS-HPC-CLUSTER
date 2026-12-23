@@ -43,11 +43,11 @@ document.addEventListener("DOMContentLoaded", () => {
         </label>
         <label class="tool-field">
           <span class="tool-label">CPUs Per Task</span>
-          <input class="tool-input" id="cpus-per-task" type="number" min="1" value="8">
+          <input class="tool-input" id="cpus-per-task" type="number" min="1" value="1">
         </label>
         <label class="tool-field">
           <span class="tool-label">Exclude Nodes</span>
-          <input class="tool-input" id="exclude" type="text" value="cpu003,cpu008">
+          <input class="tool-input" id="exclude" type="text" value="">
         </label>
         <label class="tool-field">
           <span class="tool-label">Script Type</span>
@@ -76,7 +76,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <label class="tool-field tool-field-full">
           <span class="tool-label">Modules To Load</span>
           <textarea class="tool-textarea" id="modules">R
-singularity 2>/dev/null || true</textarea>
+singularity</textarea>
         </label>
         <label class="tool-field tool-field-full">
           <span class="tool-label">Extra Setup Commands</span>
@@ -108,6 +108,7 @@ singularity 2>/dev/null || true</textarea>
       </div>
       <div class="tool-notes">
         <p class="tool-note">The defaults mirror the minimal array-job template from the Slurm guide.</p>
+        <p class="tool-note">Run <code>mkdir -p logs</code> before you submit. Without that folder the job fails and leaves no log.</p>
         <p class="tool-note">Update partition, account, node exclusions, modules, and commands to match your real cluster.</p>
       </div>
     </div>
@@ -190,7 +191,7 @@ singularity 2>/dev/null || true</textarea>
             "#SBATCH --array=" + arrayRange,
             "#SBATCH --nodes=" + (valueOf("nodes") || "1"),
             "#SBATCH --ntasks=" + (valueOf("ntasks") || "1"),
-            "#SBATCH --cpus-per-task=" + (valueOf("cpusPerTask") || "8"),
+            "#SBATCH --cpus-per-task=" + (valueOf("cpusPerTask") || "1"),
             "#SBATCH --mem=" + (valueOf("memory") || "16G"),
             "#SBATCH --time=" + (valueOf("timeLimit") || "2-00:00:00")
         ];
@@ -201,7 +202,7 @@ singularity 2>/dev/null || true</textarea>
 
         script.push(
             "",
-            "set -euo pipefail"
+            "set -eo pipefail"
         );
 
         const moduleLines = splitNonEmptyLines(valueOf("modules"));
@@ -223,7 +224,7 @@ singularity 2>/dev/null || true</textarea>
         script.push(
             "",
             'cd "' + workdir + '" || exit 1',
-            'mkdir -p logs output runs/task_${SLURM_ARRAY_TASK_ID}',
+            'mkdir -p output runs/task_${SLURM_ARRAY_TASK_ID}',
             "",
             'export APSIM_EXE="' + (valueOf("apsimExe") || "/path/to/project/apsim_wrapper.sh") + '"',
             'export TASK_RUNS_DIR="runs/task_${SLURM_ARRAY_TASK_ID}"',
@@ -273,14 +274,14 @@ singularity 2>/dev/null || true</textarea>
         setField("memory", "16G");
         setField("nodes", "1");
         setField("ntasks", "1");
-        setField("cpusPerTask", "8");
-        setField("exclude", "cpu003,cpu008");
+        setField("cpusPerTask", "1");
+        setField("exclude", "");
         setField("scriptType", "r");
         setField("condaEnv", "");
         setField("workdir", "/path/to/project");
         setField("scriptPath", "scripts/my_script.R");
         setField("apsimExe", "/path/to/project/apsim_wrapper.sh");
-        setField("modules", "R\nsingularity 2>/dev/null || true");
+        setField("modules", "R\nsingularity");
         setField("extraSetup", "");
         setField("customCommand", "");
         renderScript();
@@ -296,8 +297,8 @@ singularity 2>/dev/null || true</textarea>
         setField("memory", "16G");
         setField("nodes", "1");
         setField("ntasks", "1");
-        setField("cpusPerTask", "8");
-        setField("exclude", "cpu003,cpu008");
+        setField("cpusPerTask", "1");
+        setField("exclude", "");
         setField("scriptType", "python");
         setField("condaEnv", "project-env");
         setField("workdir", "/path/to/project");
